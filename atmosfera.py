@@ -1,26 +1,37 @@
-import numpy as np
-from formulas_Apartados_1_3 import my_dot_imperative, Lagrange_polynomials
+"""PROYECTO ÍCARO | APARTADO 3 | ATMOSFERA.
 
+Cálculo físico del apartado. Datos en datos.py; gráficas en interfaz.py.
+"""
+import numpy as np
+from formulas import my_dot_imperative, Lagrange_polynomials, _array_numerico
+
+
+# ============================================================================
+# APARTADO 3 | interpolar_densidad
+# ============================================================================
 
 def interpolar_densidad(altitudes, densidades, altura):
+    """APARTADO 3.
+    Entradas: altitudes crecientes (m), densidades (kg/m³) y altura (m).
+    Salida: densidad interpolada localmente, o None.
+    Usa dos bases de Lagrange y el producto escalar compartido."""
     if isinstance(altura, (bool, np.bool_)) or not isinstance(altura, (int, float, np.integer, np.floating)):
         print('ERROR: la altura debe ser un numero real.')
         return None
     if not -float('inf') < altura < float('inf'):
         print('ERROR: la altura debe ser finita.')
         return None
-    try:
-        h = np.array(altitudes, dtype=float)
-        rho = np.array(densidades, dtype=float)
-    except (ValueError, TypeError, OverflowError):
-        print('ERROR: los datos deben ser numericos.')
-        return None
-    if h.ndim != 1 or rho.ndim != 1:
-        print('ERROR: se necesitan dos vectores.')
+    h = _array_numerico(altitudes, 1)
+    rho = _array_numerico(densidades, 1)
+    if h is None or rho is None:
         return None
     if len(h) != len(rho) or len(h) < 2:
         print('ERROR: se necesitan al menos dos parejas de datos.')
         return None
+    for densidad in rho:
+        if densidad <= 0:
+            print('ERROR: las densidades deben ser positivas.')
+            return None
     for i in range(len(h)):
         if not -float('inf') < h[i] < float('inf') or not -float('inf') < rho[i] < float('inf'):
             print('ERROR: los datos deben ser finitos.')

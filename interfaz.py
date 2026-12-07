@@ -1,70 +1,115 @@
+"""Graficas y controles de todos los apartados en una unica ventana."""
 import matplotlib.pyplot as plt
-from matplotlib.widgets import Slider, RadioButtons
+from matplotlib.widgets import RadioButtons, Slider
+from datos import (q_tunel, F_drag_tunel, altitudes_isa, densidades_isa,
+                   altura_apogeo, COEFICIENTE_DESCENSO)
 from atmosfera import interpolar_densidad
+from impacto import calculate_impact, generate_trajectory_data
 
 
-def mostrar_proyecto(aceleracion, altitudes, densidades, altura_inicial):
-    # Una sola ventana: el menu permite cambiar entre apartados.
-    figura, eje = plt.subplots(figsize=(11, 7))
-    figura.subplots_adjust(left=0.30, right=0.95, bottom=0.32, top=0.90)
-    eje_menu = figura.add_axes([0.025, 0.63, 0.22, 0.17])
-    menu = RadioButtons(eje_menu, ['1. Calibracion', '3. Atmosfera'])
-    eje_deslizador = figura.add_axes([0.40, 0.10, 0.48, 0.04])
-    deslizador = Slider(eje_deslizador, 'Altitud (m)', float(altitudes[0]),
-                       float(altitudes[-1]), valinit=float(altura_inicial), valfmt='%.1f')
-    texto = figura.text(0.30, 0.20, '', fontsize=10)
-    punto = None
+def mostrar_proyecto(resultados):
+    """COMÚN: recibe el diccionario de main y devuelve una figura con controles.
 
-    def actualizar(altura):
-        if menu.value_selected != '3. Atmosfera' or punto is None:
-            return
-        densidad = interpolar_densidad(altitudes, densidades, float(altura))
-        if densidad is None:
-            return
-        punto.set_data([altura], [densidad])
-        texto.set_text(f'Altitud seleccionada: {altura:.1f} m\n'
-                       f'Densidad interpolada: {densidad:.5f} kg/m³')
-        figura.canvas.draw_idle()
+    Vistas activas: 1, 2, 3 y 6. Vistas 4 y 5: avisos de pendiente.
+    """
+    figura = plt.figure(figsize=(12, 7))
+    eje = figura.add_axes([0.29, 0.30, 0.67, 0.61])
+    eje_menu = figura.add_axes([0.02, 0.42, 0.23, 0.40])
+    etiquetas = ['1. Calibracion', '2. Aerodinamica', '3. Atmosfera',
+                 '4. Cinematica', '5. Energia', '6. Impacto']
+    menu = RadioButtons(eje_menu, etiquetas)
+    eje_menu.set_title('PROYECTO ICARO', fontsize=12)
+    texto = figura.text(0.29, 0.20, '', fontsize=10, va='top')
+    # APARTADO 3 | Control de altitud
+    eje_altura = figura.add_axes([0.41, 0.07, 0.49, 0.035])
+    # APARTADO 6 | Control del coeficiente de descenso
+    eje_descenso = figura.add_axes([0.41, 0.07, 0.49, 0.035])
+    deslizador_altura = Slider(eje_altura, 'Altitud (m)', float(altitudes_isa[0]), float(altitudes_isa[-1]),
+                              valinit=altura_apogeo, valfmt='%.1f')
+    deslizador_impacto = Slider(eje_descenso, 'Coef. descenso (m/s)', 25, 45,
+                               valinit=COEFICIENTE_DESCENSO, valfmt='%.1f')
+    estado = {'apartado': 1}
 
-    def cambiar_vista(opcion):
-        nonlocal punto
+    def dibujar(_=None):
+        apartado = estado['apartado']
         eje.clear()
-        punto = None
-        es_atmosfera = opcion == '3. Atmosfera'
-        eje_deslizador.set_visible(es_atmosfera)
-        deslizador.set_active(es_atmosfera)
-        if not es_atmosfera:
-            eje.bar(['x', 'y', 'z'], aceleracion,
-                    color=['steelblue', 'orange', 'seagreen'])
+        eje_altura.set_visible(apartado == 3)
+        eje_descenso.set_visible(apartado == 6)
+        deslizador_altura.set_active(apartado == 3)
+        deslizador_impacto.set_active(apartado == 6)
+        eje.set_title(etiquetas[apartado - 1])
+        eje.grid(True, alpha=0.3)
+        eje.set_axisbelow(True)
+        # APARTADO 1 | Barras de aceleración
+        if apartado == 1:
+            valores = resultados['aceleracion']
+            eje.bar(['x', 'y', 'z'], valores, color=['steelblue', 'orange', 'seagreen'])
             eje.axhline(0, color='black', linewidth=1)
-            eje.set_title('Apartado 1. Aceleracion del sensor')
-            eje.set_xlabel('Eje del sensor')
             eje.set_ylabel('Aceleracion (m/s²)')
-            for i in range(3):
-                eje.annotate(f'{aceleracion[i]:.2f}', (i, aceleracion[i]),
-                             xytext=(0, 5 if aceleracion[i] >= 0 else -15),
-                             textcoords='offset points', ha='center')
-            eje.margins(y=0.20)
-            texto.set_text('Para los datos del guion: mayor magnitud en z; componente y negativa.\n'
-                           'Los ejes son los del sensor; z no implica necesariamente vertical.')
-        else:
-            eje.plot(altitudes, densidades, 'o-', color='steelblue',
-                     label='Datos ISA e interpolacion lineal')
-            punto, = eje.plot([], [], 'o', color='red', markersize=9,
-                             label='Altura seleccionada')
-            eje.set_title('Apartado 3. Modelo atmosferico local')
+            eje.set_xlabel('Eje del sensor')
+            texto.set_text(f'ax = {valores[0]:.5f} | ay = {valores[1]:.5f} | az = {valores[2]:.5f} m/s²\n'
+                           'Mayor magnitud en z; y negativa. La orientacion del sensor no esta especificada.')
+        # APARTADO 2 | Datos y recta del ajuste
+        elif apartado == 2:
+            k = resultados['k']
+            eje.plot(q_tunel, F_drag_tunel, 'ko', label='Datos del tunel')
+            eje.plot([0, q_tunel[-1]], [0, k * q_tunel[-1]], label='Ajuste F = K q')
+            eje.set_xlabel('Presion dinamica q (Pa)')
+            eje.set_ylabel('Resistencia F (N)')
+            eje.legend()
+            texto.set_text(f"K = C_D A = {k:.8f} m² | RMSE = {resultados['ajuste']['rmse']:.5f} N\n"
+                           'Ajuste proporcional por minimos cuadrados: la recta pasa por el origen.')
+        # APARTADO 3 | Curva y marcador de densidad
+        elif apartado == 3:
+            altura = float(deslizador_altura.val)
+            rho = interpolar_densidad(altitudes_isa, densidades_isa, altura)
+            eje.plot(altitudes_isa, densidades_isa, '-o', label='Tabla e interpolacion lineal')
+            eje.plot([altura], [rho], 'ro', label='Altura seleccionada')
             eje.set_xlabel('Altitud (m)')
             eje.set_ylabel('Densidad (kg/m³)')
             eje.legend()
-            actualizar(deslizador.val)
-        eje.grid(alpha=0.3)
-        eje.set_axisbelow(True)
+            texto.set_text(f'Altitud: {altura:.1f} m | Densidad: {rho:.5f} kg/m³\n'
+                           f"Resultado del guion: rho(405) = {resultados['rho']:.5f} kg/m³")
+        # APARTADO 6 | Altura e impacto
+        elif apartado == 6:
+            coeficiente = float(deslizador_impacto.val)
+            if coeficiente == COEFICIENTE_DESCENSO:
+                impacto = resultados['impacto']
+            else:
+                impacto = calculate_impact(5.01, 30, coeficiente_descenso=coeficiente)
+            trayectoria = generate_trajectory_data(coeficiente_descenso=coeficiente)
+            if impacto is None or trayectoria is None:
+                texto.set_text('No se pudo calcular el impacto para estos parametros.')
+            else:
+                eje.plot(*trayectoria, label='Modelo de altura (t > 5 s)')
+                eje.axhline(0, color='black', linewidth=1)
+                eje.plot([impacto['impact_time']], [0], 'ro', label='Impacto')
+                eje.set_xlabel('Tiempo (s)')
+                eje.set_ylabel('Altura (m)')
+                eje.legend()
+                texto.set_text(f"Impacto: {impacto['impact_time']:.8f} s | Residuo: {impacto['residual']:.2e} m\n"
+                               f"Coeficiente: {coeficiente:.1f} m/s | Guion (35 m/s): {resultados['impacto']['impact_time']:.8f} s\n"
+                               'La prolongacion bajo el suelo es solo matematica; el descenso termina en el impacto.')
+        # APARTADOS 4 Y 5 | Pendientes de incorporación
+        else:
+            eje.set_axis_off()
+            eje.text(0.5, 0.5, 'PENDIENTE DE INCORPORAR\nNo se encontro el codigo en la rama revisada.',
+                     ha='center', va='center', transform=eje.transAxes, fontsize=13)
+            texto.set_text('No se presentan resultados de este apartado hasta integrar su implementacion.')
         figura.canvas.draw_idle()
 
-    menu.on_clicked(cambiar_vista)
-    deslizador.on_changed(actualizar)
-    cambiar_vista('1. Calibracion')
-    # Mantener referencias evita perder la interactividad.
+    def seleccionar(etiqueta):
+        estado['apartado'] = etiquetas.index(etiqueta) + 1
+        dibujar()
+
+    menu.on_clicked(seleccionar)
+    deslizador_altura.on_changed(dibujar)
+    deslizador_impacto.on_changed(dibujar)
+    # Mantener referencias evita que los controles dejen de responder.
     figura.menu = menu
-    figura.deslizador = deslizador
+    figura.deslizador_altura = deslizador_altura
+    figura.deslizador_impacto = deslizador_impacto
+    figura.eje_resultados = eje
+    figura.texto_resultados = texto
+    dibujar()
     return figura
